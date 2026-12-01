@@ -137,6 +137,7 @@ export function randomSets(f: SetFormat, rnd: () => number = Math.random): SetSc
       lo = t - 1 + extra - 1;
       hi = lo + 2;
     }
+    if (hi - lo < 2) hi = lo + 2; // alvos muito baixos (ex.: 1): ainda vale a vantagem de 2
     out.push(aWins ? { a: hi, b: lo } : { a: lo, b: hi });
     if (aWins) wa++;
     else wb++;

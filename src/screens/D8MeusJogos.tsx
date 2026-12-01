@@ -7,7 +7,7 @@ import * as S from '../logic/state';
 import { isDone } from '../logic/standings';
 import { fmtHM } from '../logic/time';
 import type { AppState, Match, Pair } from '../logic/types';
-import { navigate } from '../router';
+import { navigate, P } from '../router';
 import { FindMe } from './D2D7Publica';
 
 interface CatView {
@@ -159,7 +159,7 @@ export function D8MeusJogos({ s, code }: { s: AppState; code: string }) {
 
       <div className="row between wrap">
         <Fresh s={s} />
-        <button className="btn btn-sm btn-ghost" onClick={() => navigate('/t')}>
+        <button className="btn btn-sm btn-ghost" onClick={() => navigate(P.pub(s.tid))}>
           Página do evento →
         </button>
       </div>
@@ -182,7 +182,7 @@ function CategoryHero({ s, v, est, now }: { s: AppState; v: CatView; est: Map<st
           <div className="small muted">Sua vaga só é confirmada após o pagamento. Duplas pendentes não entram nas chaves.</div>
         </div>
         <div className="foot">
-          <button className="btn btn-primary btn-block" onClick={() => navigate('/t/pagamento/' + p.id)}>
+          <button className="btn btn-primary btn-block" onClick={() => navigate(P.pub(s.tid) + '/pagamento/' + p.id)}>
             Pagar com Pix
           </button>
         </div>

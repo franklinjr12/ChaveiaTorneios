@@ -2,17 +2,24 @@ import { slotDeps, groupLetter } from './bracket';
 import { averageDuration, computeEstimates, type Estimate } from './estimate';
 import { configFrom, drawGroups, generateSchedule, normalizeName, personKey, type CategoryDraw } from './schedule';
 import { matchScore, randomSets, setTarget, type ScoreState } from './scoring';
-import { seedPairs, presetTournament, makeCode, uid, rng } from './seed';
+import { seedPairs, presetTournament, makeCode, uid, rng, emailFor } from './seed';
 import { computeStandings, isDone, type StandingRow } from './standings';
-import { dayStart, eventMinutes, mockNow, parseHM } from './time';
-import type { AppState, Category, Match, Pair, SetFormat, SetScore, Side, SlotRef, Tournament } from './types';
+import { dayStart, eventMinutes, mockNow, parseHM, toISODate } from './time';
+import type { AppState, Category, Match, Pair, RootState, SetFormat, SetScore, Side, SlotRef, Tournament, TournamentRec, TournamentStatus } from './types';
 
-export const STATE_VERSION = 3;
+export const STATE_VERSION = 4;
 
-export function initialState(realNow = Date.now()): AppState {
+const CLOCK_START = (realNow: number) => {
   const d = new Date(realNow);
   d.setHours(19, 0, 0, 0);
+  return d.getTime();
+};
+
+/** Visão vazia de um torneio (sem dados). Usada em testes e no formulário "Criar novo torneio". */
+export function blankView(realNow = Date.now(), tid = 'novo'): AppState {
+  const base = CLOCK_START(realNow);
   return {
+    tid,
     version: STATE_VERSION,
     rev: 0,
     tournament: null,
@@ -21,13 +28,276 @@ export function initialState(realNow = Date.now()): AppState {
     draft: null,
     bracketsPublished: false,
     matches: [],
-    clock: { base: d.getTime(), runningSince: null },
+    clock: { base, runningSince: null },
     courtDelay: {},
     tvRotationSec: 10,
-    lastChange: d.getTime(),
+    lastChange: base,
     seeded: false,
   };
 }
+
+/** @deprecated nome antigo: visão vazia de um torneio. */
+export const initialState = blankView;
+
+export const CURRENT_ID = 't_copa_areia';
+
+/** Estado inicial do demo: 2 torneios passados (finalizados) + o torneio atual (inscrições abertas). */
+export function initialRoot(realNow = Date.now()): RootState {
+  const base = CLOCK_START(realNow);
+  const cur = blankView(realNow, CURRENT_ID);
+  cur.tournament = presetTournament(realNow);
+  cur.published = true;
+  const curRec = recOf(cur, base - 3 * 86400_000);
+  return {
+    version: STATE_VERSION,
+    rev: 0,
+    tournaments: [curRec, ...PAST_TOURNAMENTS.map((p) => buildPastTournament(p, realNow))],
+    activeId: CURRENT_ID,
+    clock: { base, runningSince: null },
+    tvRotationSec: 10,
+  };
+}
+
+function recOf(v: AppState, createdAt: number): TournamentRec {
+  return {
+    id: v.tid,
+    createdAt,
+    tournament: v.tournament!,
+    published: v.published,
+    pairs: v.pairs,
+    draft: v.draft,
+    bracketsPublished: v.bracketsPublished,
+    matches: v.matches,
+    courtDelay: v.courtDelay,
+    lastChange: v.lastChange,
+    seeded: v.seeded,
+    archived: v.archived,
+  };
+}
+
+export const recById = (r: RootState, id?: string | null) => (id ? r.tournaments.find((t) => t.id === id) : undefined);
+
+/** Monta a visão de um torneio a partir do estado raiz. */
+export function viewOf(r: RootState, tid?: string | null): AppState {
+  const rec = recById(r, tid);
+  if (!rec) {
+    const v = blankView(r.clock.base, tid ?? 'novo');
+    return { ...v, rev: r.rev, clock: r.clock, tvRotationSec: r.tvRotationSec };
+  }
+  return {
+    tid: rec.id,
+    version: r.version,
+    rev: r.rev,
+    tournament: rec.tournament,
+    published: rec.published,
+    pairs: rec.pairs,
+    draft: rec.draft,
+    bracketsPublished: rec.bracketsPublished,
+    matches: rec.matches,
+    clock: r.clock,
+    courtDelay: rec.courtDelay,
+    tvRotationSec: r.tvRotationSec,
+    lastChange: rec.lastChange,
+    seeded: rec.seeded,
+    archived: rec.archived,
+  };
+}
+
+/** Grava a visão (alterada) de volta no estado raiz. Cria o torneio se ainda não existir. */
+export function writeBack(r: RootState, v: AppState) {
+  r.clock = v.clock;
+  r.tvRotationSec = v.tvRotationSec;
+  if (!v.tournament) return;
+  const i = r.tournaments.findIndex((t) => t.id === v.tid);
+  const prev = i >= 0 ? r.tournaments[i] : null;
+  const rec = recOf(v, prev?.createdAt ?? mockNow(v.clock));
+  if (i >= 0) r.tournaments[i] = rec;
+  else r.tournaments.unshift(rec);
+}
+
+/** Cria um novo torneio no estado raiz e retorna o id. */
+export function addTournament(r: RootState, t: Tournament, publish: boolean, id = uid('t')): string {
+  const v = viewOf(r, id);
+  v.tournament = t;
+  v.published = publish;
+  v.lastChange = mockNow(r.clock);
+  writeBack(r, v);
+  r.activeId = id;
+  return id;
+}
+
+export function tournamentStatus(x: { published: boolean; bracketsPublished: boolean; matches: Match[] }): TournamentStatus {
+  if (!x.published) return 'rascunho';
+  if (!x.bracketsPublished) return 'inscricoes';
+  if (x.matches.length && x.matches.every(isDone)) return 'finalizado';
+  if (x.matches.some((m) => m.status !== 'agendado')) return 'andamento';
+  return 'chaves';
+}
+
+export const STATUS_TEXT: Record<TournamentStatus, string> = {
+  rascunho: 'Rascunho',
+  inscricoes: 'Inscrições abertas',
+  chaves: 'Chaves publicadas',
+  andamento: 'Em andamento',
+  finalizado: 'Finalizado',
+};
+
+/** Torneios passados (arquivados): telas do organizador ficam somente leitura. */
+export const isReadOnly = (s: { archived?: boolean }) => !!s.archived;
+
+/** Nova configuração para "Criar novo torneio": preset de vôlei de praia em outra data. */
+export function newTournamentPreset(realNow = Date.now()): Tournament {
+  const t = presetTournament(realNow + 21 * 86400_000);
+  t.name = 'Novo torneio de vôlei de praia';
+  t.pixKey = 'organizador@exemplo.com.br';
+  return t;
+}
+
+// ---------------------------------------------------------------- torneios passados (exemplo)
+
+interface PastSpec {
+  id: string;
+  name: string;
+  date: string;
+  venue: string;
+  courts: number;
+  fee: number;
+  seed: number;
+  categories: { id: string; name: string; short: string; gender: Category['gender']; level: string; pairs: number }[];
+  group: SetFormat;
+  knockout: SetFormat;
+  groupSize: number;
+  pixKey: string;
+  receiver: string;
+}
+
+const PAST_TOURNAMENTS: PastSpec[] = [
+  {
+    id: 't_primavera',
+    name: 'Torneio de Primavera Arena Batel',
+    date: '2026-09-19',
+    venue: 'Arena Batel Beach — Av. do Batel, 455, Curitiba - PR (fictícia)',
+    courts: 2,
+    fee: 100,
+    seed: 919,
+    groupSize: 4,
+    categories: [
+      { id: 'mc', name: 'Masculino C', short: 'Masc C', gender: 'M', level: 'C', pairs: 8 },
+      { id: 'fc', name: 'Feminino C', short: 'Fem C', gender: 'F', level: 'C', pairs: 6 },
+    ],
+    group: { sets: 1, points: [18] },
+    knockout: { sets: 3, points: [18, 18, 15] },
+    pixKey: 'arenabatel@exemplo.com.br',
+    receiver: 'Carlos Mendes — Organizador (fictício)',
+  },
+  {
+    id: 't_outubro',
+    name: 'Copa Outubro Rosa de Vôlei de Praia',
+    date: '2026-10-24',
+    venue: 'Praia Clube Bacacheri — Rua Rio Jordão, 88, Curitiba - PR (fictícia)',
+    courts: 3,
+    fee: 130,
+    seed: 1024,
+    groupSize: 4,
+    categories: [
+      { id: 'fa', name: 'Feminino Open/A', short: 'Fem A', gender: 'F', level: 'Open/A', pairs: 8 },
+      { id: 'xb', name: 'Misto B', short: 'Misto B', gender: 'X', level: 'B', pairs: 8 },
+      { id: 'mi', name: 'Masculino Iniciante', short: 'Masc Inic.', gender: 'M', level: 'Iniciante', pairs: 6 },
+    ],
+    group: { sets: 1, points: [21] },
+    knockout: { sets: 3, points: [21, 21, 15] },
+    pixKey: 'outubrorosa@exemplo.com.br',
+    receiver: 'Carlos Mendes — Organizador (fictício)',
+  },
+];
+
+const MALE = ['Lucas', 'Mateus', 'Gabriel', 'Henrique', 'Otávio', 'Rogério', 'Paulo', 'Renan', 'Alexandre', 'Murilo', 'Igor', 'Daniel', 'Fernando', 'Samuel', 'Vitor', 'Leandro', 'Jonas', 'Wagner', 'César', 'Guilherme', 'Rafael', 'Diogo', 'Tiago', 'Márcio', 'Anderson', 'Rodrigo'];
+const FEMALE = ['Isabela', 'Luana', 'Raquel', 'Débora', 'Sabrina', 'Elaine', 'Michele', 'Cristiane', 'Jéssica', 'Paula', 'Yasmin', 'Lorena', 'Helena', 'Talita', 'Viviane', 'Bruna', 'Rafaela', 'Karina', 'Marina', 'Sofia', 'Gisele', 'Tatiana', 'Aline', 'Roberta', 'Priscila', 'Lívia', 'Eduarda', 'Carla', 'Silvia', 'Andressa'];
+const SURNAMES = ['Silva', 'Oliveira', 'Zanella', 'Bortolini', 'Schmitt', 'Pacheco', 'Antunes', 'Ferraz', 'Moura', 'Campos', 'Pinheiro', 'Brandão', 'Siqueira', 'Tavares', 'Rezende', 'Lacerda', 'Becker', 'Gonçalves', 'Nogueira', 'Vasconcelos', 'Kruger', 'Sartori', 'Domingues', 'Hoffmann'];
+
+function buildPastTournament(p: PastSpec, realNow: number): TournamentRec {
+  const rnd = rng(p.seed);
+  const pick = <T,>(xs: T[]) => xs[Math.floor(rnd() * xs.length)];
+  const v = blankView(realNow, p.id);
+  const dl = new Date(dayStart(p.date));
+  dl.setDate(dl.getDate() - 2);
+  const t: Tournament = {
+    ...presetTournament(realNow),
+    name: p.name,
+    date: p.date,
+    venue: p.venue,
+    courts: p.courts,
+    fee: p.fee,
+    deadline: toISODate(dl.getTime()),
+    pixKey: p.pixKey,
+    receiver: p.receiver,
+    categories: p.categories.map((c) => ({ id: c.id, name: c.name, short: c.short, gender: c.gender, level: c.level, maxPairs: c.pairs })),
+    format: { groupSize: p.groupSize, advance: 2, group: p.group, knockout: p.knockout, thirdPlace: true },
+  };
+  v.tournament = t;
+  v.published = true;
+  v.archived = true;
+  // primeiros nomes únicos no torneio: o nome curto da dupla ("Ana/Bia") não fica ambíguo
+  const used = new Set<string>();
+  const taken = new Set<string>();
+  const person = (g: 'M' | 'F') => {
+    for (;;) {
+      const first = pick(g === 'M' ? MALE : FEMALE);
+      if (!used.has(first)) {
+        used.add(first);
+        return `${first} ${pick(SURNAMES)}`;
+      }
+    }
+  };
+  const evStart = dayStart(p.date) + parseHM(t.startTime) * 60000;
+  let k = 0;
+  for (const c of p.categories) {
+    for (let i = 0; i < c.pairs; i++, k++) {
+      const genders: ['M' | 'F', 'M' | 'F'] = c.gender === 'X' ? ['M', 'F'] : [c.gender as 'M' | 'F', c.gender as 'M' | 'F'];
+      const mk = (g: 'M' | 'F', j: number) => {
+        const name = person(g);
+        return {
+          id: `${p.id}_a${k}_${j}`,
+          code: makeCode(rnd, taken),
+          name,
+          age: 18 + Math.floor(rnd() * 27),
+          phone: `4199${String(Math.floor(rnd() * 1e7)).padStart(7, '0')}`,
+          email: emailFor(name),
+        };
+      };
+      const registeredAt = evStart - (24 - k) * 18 * 3600_000 - Math.floor(rnd() * 600) * 60_000;
+      const exempt = k === 2;
+      v.pairs.push({
+        id: `${p.id}_p${k}`,
+        categoryId: c.id,
+        athletes: [mk(genders[0], 0), mk(genders[1], 1)],
+        status: exempt ? 'isento' : 'pago',
+        registeredAt,
+        paidAt: exempt ? undefined : registeredAt + (10 + Math.floor(rnd() * 600)) * 60_000,
+        paidVia: exempt ? undefined : rnd() < 0.85 ? 'pix' : 'manual',
+      });
+    }
+  }
+  drawAll(v, undefined, p.seed);
+  v.clock = { base: evStart, runningSince: null };
+  publishBrackets(v);
+  // joga o torneio inteiro, na ordem da agenda, com horários plausíveis
+  for (let guard = 0; guard < 20; guard++) {
+    let progress = false;
+    for (const m of [...v.matches].sort((a, b) => a.scheduledStart - b.scheduledStart || a.court - b.court)) {
+      if (isDone(m) || !matchReady(v, m)) continue;
+      autoPlay(v, m.id, rnd);
+      m.startedAt = m.scheduledStart + Math.floor(rnd() * 8);
+      m.finishedAt = m.startedAt + 18 + Math.floor(rnd() * 12);
+      m.calledAt = m.startedAt - 3;
+      progress = true;
+    }
+    if (!progress) break;
+  }
+  v.lastChange = dayStart(p.date) + 19 * 3600_000;
+  return recOf(v, dayStart(p.date) - 45 * 86400_000);
+}
+
 
 // ---------------------------------------------------------------- seletores
 

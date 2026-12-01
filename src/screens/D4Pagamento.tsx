@@ -2,8 +2,8 @@ import { copyText, FakeQR, toast } from '../components/ui';
 import * as S from '../logic/state';
 import { fmtMoney } from '../logic/time';
 import type { AppState } from '../logic/types';
-import { navigate, publicUrl } from '../router';
-import { update } from '../store';
+import { navigate, publicUrl, P } from '../router';
+import { updateT } from '../store';
 
 export function D4Pagamento({ s, pairId }: { s: AppState; pairId: string }) {
   const t = s.tournament;
@@ -12,7 +12,7 @@ export function D4Pagamento({ s, pairId }: { s: AppState; pairId: string }) {
     return (
       <div className="m-page empty">
         Inscrição não encontrada.{' '}
-        <button className="btn btn-sm" onClick={() => navigate('/t')}>
+        <button className="btn btn-sm" onClick={() => navigate(P.pub(s.tid))}>
           Voltar
         </button>
       </div>
@@ -23,7 +23,7 @@ export function D4Pagamento({ s, pairId }: { s: AppState; pairId: string }) {
 
   return (
     <div className="m-page stack">
-      <button className="btn btn-sm btn-ghost" onClick={() => navigate('/t')} style={{ paddingLeft: 0 }}>
+      <button className="btn btn-sm btn-ghost" onClick={() => navigate(P.pub(s.tid))} style={{ paddingLeft: 0 }}>
         ← {t.name}
       </button>
       <div className="card">
@@ -67,7 +67,7 @@ export function D4Pagamento({ s, pairId }: { s: AppState; pairId: string }) {
             <button
               className="btn btn-green btn-lg btn-block"
               onClick={() => {
-                update((d) => S.setPairStatus(d, p.id, 'pago', 'pix'));
+                updateT(s.tid, (d) => S.setPairStatus(d, p.id, 'pago', 'pix'));
                 toast('Pagamento confirmado!');
               }}
             >
@@ -88,7 +88,7 @@ export function D4Pagamento({ s, pairId }: { s: AppState; pairId: string }) {
           </div>
           <div className="small center">Seus horários aparecem aqui quando as chaves forem geradas.</div>
           {p.athletes.map((a) => {
-            const url = publicUrl('/meus-jogos/' + a.code);
+            const url = publicUrl(P.mj(s.tid) + a.code);
             return (
               <div key={a.id} className="card tight" style={{ background: '#fff' }}>
                 <div className="row between">
@@ -99,7 +99,7 @@ export function D4Pagamento({ s, pairId }: { s: AppState; pairId: string }) {
                   Link pessoal "Meus jogos"
                 </div>
                 <div className="row">
-                  <button className="btn btn-sm btn-teal grow" onClick={() => navigate('/meus-jogos/' + a.code)}>
+                  <button className="btn btn-sm btn-teal grow" onClick={() => navigate(P.mj(s.tid) + a.code)}>
                     Abrir Meus jogos
                   </button>
                   <button className="btn btn-sm" onClick={() => copyText(url, 'Link copiado!')}>
@@ -112,7 +112,7 @@ export function D4Pagamento({ s, pairId }: { s: AppState; pairId: string }) {
           <button
             className="btn btn-green btn-block"
             onClick={() =>
-              toast(`Simulação: abriria o WhatsApp com "Meus jogos na ${t.name}: ${publicUrl('/meus-jogos/' + p.athletes[0].code)}"`)
+              toast(`Simulação: abriria o WhatsApp com "Meus jogos na ${t.name}: ${publicUrl(P.mj(s.tid) + p.athletes[0].code)}"`)
             }
           >
             Compartilhar no WhatsApp

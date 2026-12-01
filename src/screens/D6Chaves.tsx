@@ -5,8 +5,8 @@ import { configFrom, personKey, validateSchedule } from '../logic/schedule';
 import * as S from '../logic/state';
 import { fmtHM, parseHM } from '../logic/time';
 import type { AppState, Match } from '../logic/types';
-import { navigate } from '../router';
-import { update } from '../store';
+import { navigate, P } from '../router';
+import { updateT } from '../store';
 
 export function D6Chaves({ s }: { s: AppState }) {
   const t = s.tournament!;
@@ -18,7 +18,7 @@ export function D6Chaves({ s }: { s: AppState }) {
   const [done, setDone] = useState(false);
 
   useEffect(() => {
-    if (stale) update((d) => S.drawAll(d));
+    if (stale) updateT(s.tid, (d) => S.drawAll(d));
   }, [stale]);
 
   const preview = useMemo(() => (published ? null : s.draft ? S.previewSchedule(s) : null), [s.draft, s.pairs, s.tournament, published]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -47,7 +47,7 @@ export function D6Chaves({ s }: { s: AppState }) {
     if (!swapMode || published) return;
     if (!swap || swap.cat !== cat) return setSwap({ cat, id });
     if (swap.id === id) return setSwap(null);
-    update((d) => S.swapInDraft(d, cat, swap.id, id));
+    updateT(s.tid, (d) => S.swapInDraft(d, cat, swap.id, id));
     setRecent([swap.id, id]);
     setTimeout(() => setRecent([]), 1500);
     toast(`Trocadas: ${S.pairShort(S.pairById(s, swap.id))} ⇄ ${S.pairShort(S.pairById(s, id))}`);
@@ -71,7 +71,7 @@ export function D6Chaves({ s }: { s: AppState }) {
             <button className={`btn ${swapMode ? 'btn-dark' : ''}`} onClick={() => { setSwapMode(!swapMode); setSwap(null); }}>
               ⇄ {swapMode ? 'Concluir troca' : 'Trocar duplas'}
             </button>
-            <button className="btn" onClick={() => { update((d) => S.drawAll(d)); toast('Novo sorteio feito'); }}>
+            <button className="btn" onClick={() => { updateT(s.tid, (d) => S.drawAll(d)); toast('Novo sorteio feito'); }}>
               🎲 Sortear novamente
             </button>
           </div>
@@ -81,7 +81,7 @@ export function D6Chaves({ s }: { s: AppState }) {
       {pending > 0 && !published && (
         <div className="banner warn" style={{ marginBottom: 12 }}>
           {pending} dupla{pending > 1 ? 's' : ''} pendente{pending > 1 ? 's' : ''} não entra{pending > 1 ? 'm' : ''} nas chaves.
-          <button className="btn btn-xs" onClick={() => navigate('/org/inscricoes')}>
+          <button className="btn btn-xs" onClick={() => navigate(P.org(s.tid) + 'inscricoes')}>
             Ver inscrições
           </button>
         </div>
@@ -112,7 +112,7 @@ export function D6Chaves({ s }: { s: AppState }) {
                     </span>
                   </h2>
                   {!published && groups.length > 0 && (
-                    <button className="btn btn-xs btn-ghost" onClick={() => update((d) => S.drawAll(d, c.id))}>
+                    <button className="btn btn-xs btn-ghost" onClick={() => updateT(s.tid, (d) => S.drawAll(d, c.id))}>
                       🎲 Sortear {c.short}
                     </button>
                   )}
@@ -218,10 +218,10 @@ export function D6Chaves({ s }: { s: AppState }) {
         {published ? (
           <>
             <span className="small muted">Sorteio bloqueado. Página do evento e "Meus jogos" já estão no ar.</span>
-            <button className="btn" onClick={() => navigate('/t')}>
+            <button className="btn" onClick={() => navigate(P.pub(s.tid))}>
               Ver página do evento
             </button>
-            <button className="btn btn-primary btn-lg" onClick={() => navigate('/org/dia')}>
+            <button className="btn btn-primary btn-lg" onClick={() => navigate(P.org(s.tid) + 'dia')}>
               Dia do evento →
             </button>
           </>
@@ -232,7 +232,7 @@ export function D6Chaves({ s }: { s: AppState }) {
               className="btn btn-primary btn-lg"
               disabled={!matches.length}
               onClick={() => {
-                update((d) => S.publishBrackets(d));
+                updateT(s.tid, (d) => S.publishBrackets(d));
                 setDone(true);
               }}
             >
@@ -248,10 +248,10 @@ export function D6Chaves({ s }: { s: AppState }) {
           onClose={() => setDone(false)}
           actions={
             <>
-              <button className="btn" onClick={() => navigate('/t')}>
+              <button className="btn" onClick={() => navigate(P.pub(s.tid))}>
                 Ver página do evento
               </button>
-              <button className="btn btn-primary" onClick={() => navigate('/org/dia')}>
+              <button className="btn btn-primary" onClick={() => navigate(P.org(s.tid) + 'dia')}>
                 Ir para o dia do evento
               </button>
             </>

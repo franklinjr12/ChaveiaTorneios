@@ -6,7 +6,7 @@ import * as S from '../logic/state';
 import { fmtAverage, isDone } from '../logic/standings';
 import { fmtClock, fmtHM } from '../logic/time';
 import type { AppState, Match } from '../logic/types';
-import { update } from '../store';
+import { updateT } from '../store';
 
 type View = 'quadras' | 'chamadas' | 'grupos' | 'chaves' | 'podio';
 const LABEL: Record<View, string> = {
@@ -74,7 +74,7 @@ export function D11TV({ s }: { s: AppState }) {
           <button onClick={() => setPaused(!paused)} aria-label={paused ? 'Retomar rotação' : 'Pausar rotação'}>
             {paused ? '▶ Rodar' : '❚❚ Pausar'}
           </button>
-          <select value={s.tvRotationSec} onChange={(e) => update((d) => S.setRotation(d, +e.target.value))} aria-label="Tempo de rotação">
+          <select value={s.tvRotationSec} onChange={(e) => updateT(s.tid, (d) => S.setRotation(d, +e.target.value))} aria-label="Tempo de rotação">
             {[5, 10, 15, 20, 30, 60].map((x) => (
               <option key={x} value={x}>
                 Trocar a cada {x}s

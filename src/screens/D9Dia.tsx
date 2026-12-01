@@ -7,8 +7,8 @@ import * as S from '../logic/state';
 import { isDone } from '../logic/standings';
 import { fmtHM } from '../logic/time';
 import type { AppState, Match, Side } from '../logic/types';
-import { navigate, publicUrl } from '../router';
-import { update, useLocalPref } from '../store';
+import { navigate, publicUrl, P } from '../router';
+import { updateT, useLocalPref } from '../store';
 
 export function D9Dia({ s }: { s: AppState }) {
   const t = s.tournament!;
@@ -50,10 +50,10 @@ export function D9Dia({ s }: { s: AppState }) {
           </div>
         </div>
         <div className="row wrap">
-          <button className="btn" onClick={() => navigate('/t/ao-vivo')}>
+          <button className="btn" onClick={() => navigate(P.pub(s.tid) + '/ao-vivo')}>
             Página do evento
           </button>
-          <button className="btn btn-dark" onClick={() => window.open(publicUrl('/tv'), 'chaveia-tv')}>
+          <button className="btn btn-dark" onClick={() => window.open(publicUrl(P.tv(s.tid)), 'chaveia-tv')}>
             📺 Abrir TV
           </button>
         </div>
@@ -115,7 +115,7 @@ export function D9Dia({ s }: { s: AppState }) {
                     {delay > 0 && (
                       <>
                         <span className="chip st-atrasado">+{delay} min</span>
-                        <button className="btn btn-xs btn-ghost" onClick={() => update((d) => S.clearDelay(d, c))} title="Zerar atraso informado">
+                        <button className="btn btn-xs btn-ghost" onClick={() => updateT(s.tid, (d) => S.clearDelay(d, c))} title="Zerar atraso informado">
                           zerar
                         </button>
                       </>
@@ -152,7 +152,7 @@ export function D9Dia({ s }: { s: AppState }) {
           ))}
         </div>
         <div className="card tight">
-          <BracketView s={s} catId={cat} onOpen={(m) => S.matchReady(s, m) && navigate('/org/partida/' + m.id)} />
+          <BracketView s={s} catId={cat} onOpen={(m) => S.matchReady(s, m) && navigate(P.org(s.tid) + 'partida/' + m.id)} />
         </div>
       </div>
     </div>
@@ -185,7 +185,7 @@ function MatchCard({ s, m, e, queue }: { s: AppState; m: Match; e?: Estimate; qu
           {pid && !done && m.status !== 'em_jogo' && (
             <button
               className={`ci ${checked ? 'on' : ''}`}
-              onClick={() => update((d) => S.toggleCheckIn(d, m.id, side))}
+              onClick={() => updateT(s.tid, (d) => S.toggleCheckIn(d, m.id, side))}
               title="Check-in (dupla presente)"
               aria-pressed={!!checked}
             >
@@ -243,17 +243,17 @@ function MatchCard({ s, m, e, queue }: { s: AppState; m: Match; e?: Estimate; qu
       {woAvail && <div className="chip st-atrasado" style={{ marginBottom: 6 }}>Sem check-in há {t.woMinutes}+ min — W.O. disponível</div>}
       <div className="acts">
         {!done && m.status === 'agendado' && (
-          <button className="btn btn-xs btn-primary" disabled={!ready} onClick={() => { update((d) => S.callMatch(d, m.id)); toast(`Jogo ${m.number} chamado na Quadra ${m.court}`); }}>
+          <button className="btn btn-xs btn-primary" disabled={!ready} onClick={() => { updateT(s.tid, (d) => S.callMatch(d, m.id)); toast(`Jogo ${m.number} chamado na Quadra ${m.court}`); }}>
             📣 Chamar
           </button>
         )}
         {!done && (
-          <button className={`btn btn-xs ${m.status === 'em_jogo' || m.status === 'chamado' ? 'btn-dark' : ''}`} disabled={!ready} onClick={() => navigate('/org/partida/' + m.id)}>
+          <button className={`btn btn-xs ${m.status === 'em_jogo' || m.status === 'chamado' ? 'btn-dark' : ''}`} disabled={!ready} onClick={() => navigate(P.org(s.tid) + 'partida/' + m.id)}>
             {m.status === 'em_jogo' ? 'Placar' : 'Abrir partida'}
           </button>
         )}
         {done && (
-          <button className="btn btn-xs" onClick={() => navigate('/org/partida/' + m.id)}>
+          <button className="btn btn-xs" onClick={() => navigate(P.org(s.tid) + 'partida/' + m.id)}>
             Ver / corrigir placar
           </button>
         )}
@@ -270,7 +270,7 @@ function MatchCard({ s, m, e, queue }: { s: AppState; m: Match; e?: Estimate; qu
                       key={c}
                       disabled={m.status === 'em_jogo'}
                       onClick={() => {
-                        update((d) => S.moveToCourt(d, m.id, c));
+                        updateT(s.tid, (d) => S.moveToCourt(d, m.id, c));
                         toast(`Jogo ${m.number} movido para a Quadra ${c}`);
                         close();
                       }}
@@ -280,10 +280,10 @@ function MatchCard({ s, m, e, queue }: { s: AppState; m: Match; e?: Estimate; qu
                   ))}
                 <div className="sep" />
                 <div className="lbl">Trocar ordem</div>
-                <button disabled={!movable(prev)} onClick={() => { update((d) => S.swapOrder(d, m.id, -1)); close(); }}>
+                <button disabled={!movable(prev)} onClick={() => { updateT(s.tid, (d) => S.swapOrder(d, m.id, -1)); close(); }}>
                   ↑ Trocar com o jogo anterior
                 </button>
-                <button disabled={!movable(next)} onClick={() => { update((d) => S.swapOrder(d, m.id, 1)); close(); }}>
+                <button disabled={!movable(next)} onClick={() => { updateT(s.tid, (d) => S.swapOrder(d, m.id, 1)); close(); }}>
                   ↓ Trocar com o jogo seguinte
                 </button>
                 <div className="sep" />
@@ -293,7 +293,7 @@ function MatchCard({ s, m, e, queue }: { s: AppState; m: Match; e?: Estimate; qu
                     key={side}
                     disabled={!ready || m.status === 'em_jogo'}
                     onClick={() => {
-                      update((d) => S.declareWO(d, m.id, side));
+                      updateT(s.tid, (d) => S.declareWO(d, m.id, side));
                       toast(`W.O.: ${S.sideLabel(s, m, side)} ausente`);
                       close();
                     }}

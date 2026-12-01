@@ -5,8 +5,8 @@ import * as S from '../logic/state';
 import { isDone } from '../logic/standings';
 import { fmtHM } from '../logic/time';
 import type { AppState, Match, SetScore } from '../logic/types';
-import { navigate } from '../router';
-import { update } from '../store';
+import { navigate, P } from '../router';
+import { updateT } from '../store';
 
 export function D10Partida({ s, id }: { s: AppState; id: string }) {
   const m = s.matches.find((x) => x.id === id);
@@ -15,7 +15,7 @@ export function D10Partida({ s, id }: { s: AppState; id: string }) {
     return (
       <div className="m-page empty">
         Partida não encontrada.{' '}
-        <button className="btn btn-sm" onClick={() => navigate('/org/dia')}>
+        <button className="btn btn-sm" onClick={() => navigate(P.org(s.tid) + 'dia')}>
           Voltar
         </button>
       </div>
@@ -42,7 +42,7 @@ export function D10Partida({ s, id }: { s: AppState; id: string }) {
       <button
         className={`tap ${side === 'A' ? 'a' : 'b'}`}
         disabled={locked}
-        onClick={() => update((d) => S.addPoint(d, m.id, side))}
+        onClick={() => updateT(s.tid, (d) => S.addPoint(d, m.id, side))}
         aria-label={`+1 ponto para ${side === 'A' ? nameA : nameB}`}
       >
         <span className="nm">{side === 'A' ? nameA : nameB}</span>
@@ -62,7 +62,7 @@ export function D10Partida({ s, id }: { s: AppState; id: string }) {
   return (
     <div className="m-page stack">
       <div className="row between">
-        <button className="btn btn-sm btn-ghost" style={{ paddingLeft: 0 }} onClick={() => navigate('/org/dia')}>
+        <button className="btn btn-sm btn-ghost" style={{ paddingLeft: 0 }} onClick={() => navigate(P.org(s.tid) + 'dia')}>
           ← Dia do evento
         </button>
         <StatusChip status={m.status} />
@@ -92,11 +92,11 @@ export function D10Partida({ s, id }: { s: AppState; id: string }) {
           {m.status !== 'em_jogo' && (
             <div className="row">
               {m.status === 'agendado' && (
-                <button className="btn btn-primary grow" onClick={() => { update((d) => S.callMatch(d, m.id)); toast('Duplas chamadas: "CHAMADO AGORA"'); }}>
+                <button className="btn btn-primary grow" onClick={() => { updateT(s.tid, (d) => S.callMatch(d, m.id)); toast('Duplas chamadas: "CHAMADO AGORA"'); }}>
                   📣 Chamar duplas
                 </button>
               )}
-              <button className="btn btn-dark grow" onClick={() => update((d) => S.startMatch(d, m.id))}>
+              <button className="btn btn-dark grow" onClick={() => updateT(s.tid, (d) => S.startMatch(d, m.id))}>
                 ▶ Iniciar partida
               </button>
             </div>
@@ -125,7 +125,7 @@ export function D10Partida({ s, id }: { s: AppState; id: string }) {
             </div>
           )}
           <div className="row">
-            <button className="btn grow" disabled={!m.points.length && !m.manualSets?.length} onClick={() => update((d) => S.undoPoint(d, m.id))}>
+            <button className="btn grow" disabled={!m.points.length && !m.manualSets?.length} onClick={() => updateT(s.tid, (d) => S.undoPoint(d, m.id))}>
               ↶ Desfazer
             </button>
             <button className="btn grow" onClick={() => setModal('final')}>
@@ -183,7 +183,7 @@ export function D10Partida({ s, id }: { s: AppState; id: string }) {
                     className="btn btn-primary grow"
                     disabled={!S.matchReady(s, nextOnCourt)}
                     onClick={() => {
-                      update((d) => S.callMatch(d, nextOnCourt.id));
+                      updateT(s.tid, (d) => S.callMatch(d, nextOnCourt.id));
                       toast('Próxima dupla chamada');
                     }}
                   >
@@ -191,7 +191,7 @@ export function D10Partida({ s, id }: { s: AppState; id: string }) {
                   </button>
                 )}
                 {nextOnCourt.status === 'chamado' && <span className="chip st-chamado">Chamado</span>}
-                <button className="btn grow" disabled={!S.matchReady(s, nextOnCourt)} onClick={() => navigate('/org/partida/' + nextOnCourt.id)}>
+                <button className="btn grow" disabled={!S.matchReady(s, nextOnCourt)} onClick={() => navigate(P.org(s.tid) + 'partida/' + nextOnCourt.id)}>
                   Abrir partida
                 </button>
               </div>
@@ -219,7 +219,7 @@ export function D10Partida({ s, id }: { s: AppState; id: string }) {
               <button
                 className="btn btn-primary"
                 onClick={() => {
-                  update((d) => S.finishMatch(d, m.id));
+                  updateT(s.tid, (d) => S.finishMatch(d, m.id));
                   setModal(null);
                   toast('Partida finalizada — classificação atualizada');
                 }}
@@ -255,7 +255,7 @@ function FinalScoreModal({ s, m, fix, onClose }: { s: AppState; m: Match; fix: b
     const sets: SetScore[] = rows.filter((r) => r.a !== '' || r.b !== '').map((r) => ({ a: Number(r.a), b: Number(r.b) }));
     const e = validateFinalSets(sets, f);
     if (e) return setErr(e);
-    update((d) => S.setFinalScore(d, m.id, sets));
+    updateT(s.tid, (d) => S.setFinalScore(d, m.id, sets));
     toast(fix ? 'Placar corrigido — classificação e chave recalculadas' : 'Placar lançado e partida finalizada');
     onClose();
   };

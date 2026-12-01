@@ -445,3 +445,127 @@ describe('final depois do 3º lugar', () => {
     }
   });
 });
+
+describe('vários torneios', () => {
+  const NOW = new Date(2026, 10, 30, 12).getTime();
+
+  it('estado inicial: torneio atual + 2 torneios passados finalizados', () => {
+    const r = S.initialRoot(NOW);
+    expect(r.tournaments).toHaveLength(3);
+    expect(r.activeId).toBe(S.CURRENT_ID);
+    const st = r.tournaments.map((t) => S.tournamentStatus(t));
+    expect(st.filter((x) => x === 'finalizado')).toHaveLength(2);
+    expect(S.tournamentStatus(S.recById(r, S.CURRENT_ID)!)).toBe('inscricoes');
+    for (const rec of r.tournaments.filter((t) => t.archived)) {
+      expect(rec.tournament.date < '2026-11-30').toBe(true);
+      const v = S.viewOf(r, rec.id);
+      expect(S.isReadOnly(v)).toBe(true);
+      for (const c of rec.tournament.categories) {
+        const p = S.podium(v, c.id)!;
+        expect(p.first).toBeTruthy();
+        expect(p.second).toBeTruthy();
+        expect(p.third).toHaveLength(1);
+      }
+      // horários plausíveis e placares válidos
+      for (const m of rec.matches) {
+        expect(m.finishedAt!).toBeGreaterThan(m.startedAt!);
+        expect(validateFinalSets(m.manualSets!, S.formatFor(v, m))).toBeNull();
+      }
+      const names = rec.pairs.flatMap((p) => p.athletes.map((a) => S.firstName(a.name)));
+      expect(new Set(names).size).toBe(names.length);
+    }
+  });
+
+  it('ações num torneio não afetam os outros', () => {
+    const r = S.initialRoot(NOW);
+    const before = JSON.stringify(r.tournaments.filter((t) => t.id !== S.CURRENT_ID));
+    const v = S.viewOf(r, S.CURRENT_ID);
+    S.seedRegistrations(v);
+    S.goToEventDay(v);
+    S.writeBack(r, v);
+    const cur = S.recById(r, S.CURRENT_ID)!;
+    expect(cur.pairs.length).toBe(19);
+    expect(S.tournamentStatus(cur)).toBe('chaves');
+    expect(JSON.stringify(r.tournaments.filter((t) => t.id !== S.CURRENT_ID))).toBe(before);
+    // o relógio é global
+    expect(r.clock).toEqual(v.clock);
+    // partidas em andamento
+    const v2 = S.viewOf(r, S.CURRENT_ID);
+    S.callMatch(v2, v2.matches[0].id);
+    S.writeBack(r, v2);
+    expect(S.tournamentStatus(S.recById(r, S.CURRENT_ID)!)).toBe('andamento');
+  });
+
+  it('criar novo torneio (rascunho → publicado) e torná-lo o ativo', () => {
+    const r = S.initialRoot(NOW);
+    const t = { ...S.newTournamentPreset(NOW), name: 'Desafio de Verão' };
+    const id = S.addTournament(r, t, false);
+    expect(r.tournaments).toHaveLength(4);
+    expect(r.activeId).toBe(id);
+    expect(S.tournamentStatus(S.recById(r, id)!)).toBe('rascunho');
+    const v = S.viewOf(r, id);
+    v.published = true;
+    S.writeBack(r, v);
+    expect(S.tournamentStatus(S.recById(r, id)!)).toBe('inscricoes');
+    expect(S.viewOf(r, id).tournament!.name).toBe('Desafio de Verão');
+    // visão de id inexistente: vazia, sem criar nada
+    const ghost = S.viewOf(r, 'nao-existe');
+    expect(ghost.tournament).toBeNull();
+    S.writeBack(r, ghost);
+    expect(r.tournaments).toHaveLength(4);
+  });
+});
+
+describe('pontuação personalizada', () => {
+  it('set de 25 pontos e 3º set de 9', () => {
+    const f = { sets: 3, points: [25, 25, 9] };
+    expect(isSetOver({ a: 25, b: 23 }, 25)).toBe('A');
+    expect(isSetOver({ a: 24, b: 22 }, 25)).toBeNull();
+    const sc = replay(pts(rep('a', 25) + rep('b', 25) + rep('a', 8)), f);
+    expect(sc.setsWonA).toBe(1);
+    expect(sc.setsWonB).toBe(1);
+    expect(sc.winner).toBeNull();
+    const fin = replay(pts(rep('a', 25) + rep('b', 25) + rep('a', 9)), f);
+    expect(fin.winner).toBe('A');
+    expect(fin.sets[2]).toEqual({ a: 9, b: 0 });
+    expect(validateFinalSets([{ a: 25, b: 20 }, { a: 20, b: 25 }, { a: 11, b: 9 }], f)).toBeNull();
+    expect(validateFinalSets([{ a: 21, b: 19 }, { a: 25, b: 20 }], f)).toMatch(/25/);
+    expect(formatLabel(f)).toBe('Melhor de 3: 25 / 25 / 9');
+  });
+
+  it('placares simulados válidos para qualquer alvo', () => {
+    const rnd = rng(7);
+    for (const t of [1, 2, 5, 7, 13, 25, 30, 50]) {
+      for (const sets of [1, 3]) {
+        const f = { sets, points: sets === 1 ? [t] : [t, t, Math.max(1, t - 4)] };
+        for (let i = 0; i < 30; i++) expect(validateFinalSets(randomSets(f, rnd), f)).toBeNull();
+      }
+    }
+  });
+
+  it('torneio completo com pontuação personalizada', () => {
+    const s = S.blankView(new Date(2026, 10, 30, 12).getTime(), 'custom');
+    const t = presetTournament(new Date(2026, 10, 30, 12).getTime());
+    t.format = { ...t.format, group: { sets: 1, points: [11] }, knockout: { sets: 3, points: [25, 25, 9] } };
+    t.categories = t.categories.map((c) => (c.id === 'mx' ? { ...c, level: 'Amador 30+', name: 'Misto Amador 30+' } : c));
+    S.createTournament(s, t);
+    S.seedRegistrations(s);
+    S.goToEventDay(s);
+    const g = s.matches.find((m) => m.phase === 'group' && S.matchReady(s, m))!;
+    for (let i = 0; i < 10; i++) S.addPoint(s, g.id, 'A');
+    for (let i = 0; i < 10; i++) S.addPoint(s, g.id, 'B');
+    expect(S.scoreOf(s, g).winner).toBeNull(); // 10–10: precisa de 2 de vantagem
+    S.addPoint(s, g.id, 'A');
+    S.addPoint(s, g.id, 'A');
+    expect(S.scoreOf(s, g).winner).toBe('A');
+    S.finishMatch(s, g.id);
+    while (S.autoPlayNext(s)) { /* até acabar */ }
+    expect(S.tournamentStatus(s)).toBe('finalizado');
+    expect(S.isReadOnly(s)).toBe(false); // só os torneios passados de exemplo são somente leitura
+    const final = s.matches.find((m) => m.categoryId === 'mb' && m.koShort === 'F')!;
+    const sets = S.scoreOf(s, final).sets;
+    expect(Math.max(sets[0].a, sets[0].b)).toBeGreaterThanOrEqual(25);
+    expect(S.podium(s, 'mx')).not.toBeNull();
+    expect(S.catById(s, 'mx')!.level).toBe('Amador 30+');
+  });
+});

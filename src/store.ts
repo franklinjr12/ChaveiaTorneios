@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { initialState, STATE_VERSION } from './logic/state';
-import type { AppState } from './logic/types';
+import { initialRoot, STATE_VERSION, viewOf, writeBack } from './logic/state';
+import type { AppState, RootState } from './logic/types';
 
 const KEY = 'chaveia-torneios-demo';
 const CHANNEL = 'chaveia-torneios-sync';
@@ -8,20 +8,20 @@ const CHANNEL = 'chaveia-torneios-sync';
 type Listener = () => void;
 const listeners = new Set<Listener>();
 
-function load(): AppState {
+function load(): RootState {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
-      const s = JSON.parse(raw) as AppState;
+      const s = JSON.parse(raw) as RootState;
       if (s && s.version === STATE_VERSION) return s;
     }
   } catch {
     /* estado corrompido: recomeça */
   }
-  return initialState();
+  return initialRoot();
 }
 
-let state: AppState = load();
+let state: RootState = load();
 
 export const sync = {
   mode: (typeof BroadcastChannel !== 'undefined' ? 'BroadcastChannel' : 'storage') as 'BroadcastChannel' | 'storage',
@@ -47,7 +47,7 @@ function persist(): boolean {
 
 function reloadFromStorage() {
   const next = load();
-  if (next.rev !== state.rev || next.lastChange !== state.lastChange) {
+  if (next.rev !== state.rev) {
     state = next;
     sync.lastSync = Date.now();
     emit();
@@ -76,8 +76,8 @@ export function getState() {
   return state;
 }
 
-/** Aplica uma mutação sobre uma cópia do estado, persiste e avisa as outras abas. */
-export function update(fn: (draft: AppState) => void) {
+/** Aplica uma mutação sobre uma cópia do estado raiz, persiste e avisa as outras abas. */
+export function update(fn: (draft: RootState) => void) {
   const draft = structuredClone(state);
   fn(draft);
   draft.rev = state.rev + 1;
@@ -89,7 +89,16 @@ export function update(fn: (draft: AppState) => void) {
   emit();
 }
 
-export function resetAll(next: AppState) {
+/** Aplica uma mutação sobre a visão de UM torneio (as ações de logic/state.ts). */
+export function updateT(tid: string, fn: (draft: AppState) => void) {
+  update((r) => {
+    const v = viewOf(r, tid);
+    fn(v);
+    writeBack(r, v);
+  });
+}
+
+export function resetAll(next: RootState) {
   state = { ...next, rev: state.rev + 1 };
   persist();
   bc?.postMessage({ rev: state.rev });
@@ -103,7 +112,7 @@ export function subscribe(l: Listener) {
   };
 }
 
-export function useAppState(): AppState {
+export function useRootState(): RootState {
   return useSyncExternalStore(subscribe, getState, getState);
 }
 

@@ -33,3 +33,14 @@ export const roleOf = (seg: string[]): Role => {
 };
 
 export const publicUrl = (path: string) => `${window.location.origin}${window.location.pathname}#${path}`;
+
+/** Rotas por torneio. */
+export const P = {
+  /** organizador: `/org/t/<id>/` + página */
+  org: (tid: string) => `/org/t/${encodeURIComponent(tid)}/`,
+  /** página pública do torneio (D2/D7) */
+  pub: (tid: string) => `/t/${encodeURIComponent(tid)}`,
+  /** "Meus jogos": `/meus-jogos/<id>/` + código */
+  mj: (tid: string) => `/meus-jogos/${encodeURIComponent(tid)}/`,
+  tv: (tid: string) => `/tv/${encodeURIComponent(tid)}`,
+};

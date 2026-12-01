@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { groupLetter } from '../logic/bracket';
 import * as S from '../logic/state';
 import { fmtAverage, isDone } from '../logic/standings';
@@ -74,14 +75,20 @@ export function Modal({
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
-  return (
-    <div className="overlay sheet-mobile" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+  // portal no <body>: o diálogo fica acima de gavetas/painéis e cliques nele não chegam a quem o abriu
+  return createPortal(
+    <div
+      className="overlay sheet-mobile"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onClick={(e) => e.stopPropagation()}
+    >
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={wide ? { maxWidth: 640 } : undefined}>
         <h2>{title}</h2>
         {children}
         {actions && <div className="actions">{actions}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

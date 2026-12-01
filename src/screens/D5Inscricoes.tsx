@@ -3,8 +3,8 @@ import { catIndex, Modal, toast } from '../components/ui';
 import * as S from '../logic/state';
 import { fmtClock, fmtDateShort, fmtMoney } from '../logic/time';
 import type { AppState, Pair, PairStatus } from '../logic/types';
-import { navigate } from '../router';
-import { update } from '../store';
+import { navigate, P } from '../router';
+import { updateT } from '../store';
 import { maskPhone } from './D3Inscricao';
 
 const CHIP: Record<PairStatus, string> = { pago: 'Pago', pendente: 'Pendente', isento: 'Isento', cancelado: 'Cancelada' };
@@ -12,6 +12,7 @@ const CHIP: Record<PairStatus, string> = { pago: 'Pago', pendente: 'Pendente', i
 export function D5Inscricoes({ s }: { s: AppState }) {
   const t = s.tournament!;
   const f = S.finance(s);
+  const ro = S.isReadOnly(s);
   const [cat, setCat] = useState(t.categories[0]?.id ?? '');
   const [open, setOpen] = useState<string | null>(null);
   const [warn, setWarn] = useState(false);
@@ -49,7 +50,7 @@ export function D5Inscricoes({ s }: { s: AppState }) {
     .sort((a, b) => (a.status === 'cancelado' ? 1 : 0) - (b.status === 'cancelado' ? 1 : 0) || a.registeredAt - b.registeredAt);
 
   const act = (fn: (d: AppState) => void, msg: string) => {
-    update(fn);
+    updateT(s.tid, fn);
     toast(msg);
   };
 
@@ -59,11 +60,17 @@ export function D5Inscricoes({ s }: { s: AppState }) {
         <div>
           <div className="crumb">Organizador › D5</div>
           <h1>Inscrições e pagamentos</h1>
-          <div className="small muted">{t.name} · atualiza ao vivo quando um atleta paga em outra aba</div>
+          <div className="small muted">{t.name} · {ro ? 'torneio finalizado (somente leitura)' : 'atualiza ao vivo quando um atleta paga em outra aba'}</div>
         </div>
-        <button className="btn btn-primary btn-lg" onClick={() => (f.pending > 0 && !s.bracketsPublished ? setWarn(true) : navigate('/org/chaves'))}>
-          {s.bracketsPublished ? 'Ver chaves' : 'Gerar chaves →'}
-        </button>
+        {ro ? (
+          <button className="btn btn-primary btn-lg" onClick={() => navigate(P.org(s.tid) + 'resultados')}>
+            Ver resultados
+          </button>
+        ) : (
+          <button className="btn btn-primary btn-lg" onClick={() => (f.pending > 0 && !s.bracketsPublished ? setWarn(true) : navigate(P.org(s.tid) + 'chaves'))}>
+            {s.bracketsPublished ? 'Ver chaves' : 'Gerar chaves →'}
+          </button>
+        )}
       </div>
 
       <div className="kpis">
@@ -131,7 +138,7 @@ export function D5Inscricoes({ s }: { s: AppState }) {
                   )}
                 </div>
                 <span className={`chip st-${p.status}`}>{CHIP[p.status]}</span>
-                <div className="acts" onClick={(e) => e.stopPropagation()}>
+                {!ro && <div className="acts" onClick={(e) => e.stopPropagation()}>
                   {p.status === 'pendente' && (
                     <>
                       <button className="btn btn-xs btn-dark" onClick={() => act((d) => S.setPairStatus(d, p.id, 'pago', 'manual'), 'Marcada como paga')}>
@@ -156,7 +163,7 @@ export function D5Inscricoes({ s }: { s: AppState }) {
                       Reativar
                     </button>
                   )}
-                </div>
+                </div>}
               </div>
               {open === p.id && (
                 <div className="details">
@@ -172,12 +179,14 @@ export function D5Inscricoes({ s }: { s: AppState }) {
                       <div>📱 {maskPhone(a.phone)}</div>
                       <div className="ellipsis">✉️ {a.email}</div>
                       <div className="row" style={{ marginTop: 6 }}>
-                        <button className="btn btn-xs" onClick={() => navigate('/meus-jogos/' + a.code)}>
+                        <button className="btn btn-xs" onClick={() => navigate(P.mj(s.tid) + a.code)}>
                           Meus jogos
                         </button>
-                        <button className="btn btn-xs btn-ghost" onClick={() => setSub({ pair: p, idx: i as 0 | 1 })}>
-                          Substituir atleta
-                        </button>
+                        {!ro && (
+                          <button className="btn btn-xs btn-ghost" onClick={() => setSub({ pair: p, idx: i as 0 | 1 })}>
+                            Substituir atleta
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -197,7 +206,7 @@ export function D5Inscricoes({ s }: { s: AppState }) {
               <button className="btn" onClick={() => setWarn(false)}>
                 Voltar
               </button>
-              <button className="btn btn-primary" onClick={() => navigate('/org/chaves')}>
+              <button className="btn btn-primary" onClick={() => navigate(P.org(s.tid) + 'chaves')}>
                 Continuar
               </button>
             </>
@@ -225,7 +234,7 @@ export function D5Inscricoes({ s }: { s: AppState }) {
   );
 }
 
-function SubstituteModal({ pair, idx, onClose }: { s: AppState; pair: Pair; idx: 0 | 1; onClose: () => void }) {
+function SubstituteModal({ s, pair, idx, onClose }: { s: AppState; pair: Pair; idx: 0 | 1; onClose: () => void }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   return (
@@ -241,7 +250,7 @@ function SubstituteModal({ pair, idx, onClose }: { s: AppState; pair: Pair; idx:
             className="btn btn-primary"
             disabled={name.trim().split(/\s+/).length < 2}
             onClick={() => {
-              update((d) => S.substituteAthlete(d, pair.id, idx, name, phone));
+              updateT(s.tid, (d) => S.substituteAthlete(d, pair.id, idx, name, phone));
               toast('Atleta substituído');
               onClose();
             }}

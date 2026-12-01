@@ -5,18 +5,18 @@ import * as S from '../logic/state';
 import { isDone } from '../logic/standings';
 import { fmtDateBR, fmtDateLong, fmtHM, fmtMoney } from '../logic/time';
 import type { AppState, Match } from '../logic/types';
-import { navigate } from '../router';
+import { navigate, P } from '../router';
 
 export function D2D7Publica({ s, tab }: { s: AppState; tab?: string }) {
   const t = s.tournament;
-  if (!t)
+  if (!t || !s.published)
     return (
       <div className="m-page">
         <div className="empty">
           <div style={{ fontSize: 40 }}>🏐</div>
-          <p>Nenhum torneio publicado ainda.</p>
-          <button className="btn btn-primary" onClick={() => navigate('/org/criar')}>
-            Criar torneio (Organizador)
+          <p>{t ? `"${t.name}" ainda não foi publicado.` : 'Nenhum torneio publicado ainda.'}</p>
+          <button className="btn btn-primary" onClick={() => navigate('/org')}>
+            Ver torneios (Organizador)
           </button>
         </div>
       </div>
@@ -25,7 +25,7 @@ export function D2D7Publica({ s, tab }: { s: AppState; tab?: string }) {
     <div className="m-page stack">
       <div className="hero">
         <div className="small" style={{ opacity: 0.9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-          {s.bracketsPublished ? 'Página do evento' : 'Inscrições abertas'}
+          {S.tournamentStatus(s) === 'finalizado' ? 'Torneio finalizado · resultados' : s.bracketsPublished ? 'Página do evento' : 'Inscrições abertas'}
         </div>
         <h1>{t.name}</h1>
         <div className="meta">
@@ -93,7 +93,7 @@ function PreBracket({ s }: { s: AppState }) {
               className="btn btn-primary btn-block"
               style={{ marginTop: 10 }}
               disabled={st !== 'aberta'}
-              onClick={() => navigate('/t/inscricao/' + c.id)}
+              onClick={() => navigate(P.pub(s.tid) + '/inscricao/' + c.id)}
             >
               {st === 'aberta' ? 'Inscrever dupla' : st === 'esgotada' ? 'Vagas esgotadas' : 'Inscrições encerradas'}
             </button>
@@ -143,7 +143,7 @@ export function FindMe({ s, autoFocus }: { s: AppState; autoFocus?: boolean }) {
         <div className="results">
           {res.length ? (
             res.map((r) => (
-              <button key={r.key} onClick={() => navigate('/meus-jogos/' + r.code)}>
+              <button key={r.key} onClick={() => navigate(P.mj(s.tid) + r.code)}>
                 <span>
                   <b>{r.name}</b>
                   <span className="tiny muted" style={{ display: 'block' }}>
@@ -186,7 +186,7 @@ function EventPage({ s, tab }: { s: AppState; tab?: string }) {
       </div>
       <div className="tabs" role="tablist">
         {TABS.map((x) => (
-          <button key={x.v} role="tab" aria-selected={cur === x.v} className={cur === x.v ? 'on' : ''} onClick={() => navigate('/t/' + x.v)}>
+          <button key={x.v} role="tab" aria-selected={cur === x.v} className={cur === x.v ? 'on' : ''} onClick={() => navigate(P.pub(s.tid) + '/' + x.v)}>
             {x.l}
             {x.v === 'ao-vivo' && s.matches.some((m) => m.status === 'em_jogo') && (
               <>

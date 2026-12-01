@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { copyText, Modal, Seg, Stepper, Switch, toast } from '../components/ui';
-import { presetTournament, uid } from '../logic/seed';
+import { uid } from '../logic/seed';
 import * as S from '../logic/state';
 import { fmtDateLong, fmtMoney } from '../logic/time';
 import type { AppState, Category, SetFormat, Tournament } from '../logic/types';
-import { navigate, publicUrl } from '../router';
-import { update } from '../store';
+import { navigate, publicUrl, P } from '../router';
+import { update, updateT } from '../store';
 import { formatLabel } from '../logic/scoring';
 
 const GENDERS: { v: Category['gender']; l: string }[] = [
@@ -13,17 +13,47 @@ const GENDERS: { v: Category['gender']; l: string }[] = [
   { v: 'F', l: 'Feminino' },
   { v: 'X', l: 'Misto' },
 ];
-const LEVELS = ['Open/A', 'B', 'C', 'Iniciante', 'Master 40+', 'Sub-18'];
+const LEVELS = ['Open/A', 'A', 'B', 'C', 'D', 'Iniciante', 'Intermediário', 'Avançado', 'Master 40+', 'Sub-18', 'Sub-21'];
+const JUST_PUBLISHED = 'chaveia:just-published';
+const POINT_PRESETS = [12, 15, 18, 21];
+const THIRD_PRESETS = [11, 15, 21];
+
+/** Campo numérico livre: aceita qualquer inteiro (min–max); valores inválidos não são aplicados. */
+function NumInput({ value, onChange, min = 1, max = 99, disabled, label, id }: { value: number; onChange: (v: number) => void; min?: number; max?: number; disabled?: boolean; label: string; id?: string }) {
+  const [txt, setTxt] = useState(String(value));
+  useEffect(() => setTxt(String(value)), [value]);
+  return (
+    <input
+      id={id}
+      className="input num-in"
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      step={1}
+      aria-label={label}
+      disabled={disabled}
+      value={txt}
+      onChange={(e) => {
+        setTxt(e.target.value);
+        const n = Number(e.target.value);
+        if (e.target.value !== '' && Number.isInteger(n) && n >= min && n <= max) onChange(n);
+      }}
+      onBlur={() => setTxt(String(value))}
+    />
+  );
+}
 
 const catName = (g: Category['gender'], level: string) => `${GENDERS.find((x) => x.v === g)!.l} ${level}`;
 const shortOf = (name: string) => name.replace(/^Masculino/, 'Masc').replace(/^Feminino/, 'Fem');
 
 export function D1Criar({ s }: { s: AppState }) {
   const existing = s.tournament;
-  const [t, setT] = useState<Tournament>(() => structuredClone(existing ?? presetTournament()));
-  const [done, setDone] = useState(false);
+  const [t, setT] = useState<Tournament>(() => structuredClone(existing ?? S.newTournamentPreset()));
+  const [done, setDone] = useState<string | null>(null); // id do torneio recém-publicado
   const [err, setErr] = useState<string | null>(null);
-  const locked = s.bracketsPublished;
+  const ro = !!existing && S.isReadOnly(s);
+  const locked = s.bracketsPublished || ro;
   const set = <K extends keyof Tournament>(k: K, v: Tournament[K]) => setT((x) => ({ ...x, [k]: v }));
   const setF = (patch: Partial<Tournament['format']>) => setT((x) => ({ ...x, format: { ...x.format, ...patch } }));
   const setCat = (i: number, patch: Partial<Category>) =>
@@ -32,16 +62,42 @@ export function D1Criar({ s }: { s: AppState }) {
 
   const capacity = t.categories.reduce((a, c) => a + c.maxPairs, 0);
 
-  const submit = () => {
+  const submit = (publish: boolean) => {
     if (!t.name.trim()) return setErr('Informe o nome do evento.');
     if (!t.categories.length) return setErr('Adicione ao menos uma categoria.');
+    if (t.categories.some((c) => !c.level.trim() || !c.name.trim())) return setErr('Informe nome e nível de todas as categorias.');
     if (t.startTime >= t.endTime) return setErr('O horário de término precisa ser depois do início.');
     setErr(null);
-    const clean: Tournament = { ...t, categories: t.categories.map((c) => ({ ...c, short: shortOf(c.name) })) };
-    update((d) => (existing ? S.updateTournament(d, clean) : S.createTournament(d, clean)));
-    if (existing) toast('Alterações salvas');
-    else setDone(true);
+    const clean: Tournament = {
+      ...t,
+      categories: t.categories.map((c) => ({ ...c, name: c.name.trim(), level: c.level.trim(), short: shortOf(c.name.trim()) })),
+    };
+    if (existing) {
+      const wasDraft = !s.published;
+      updateT(s.tid, (d) => {
+        S.updateTournament(d, clean);
+        if (publish) d.published = true;
+      });
+      if (wasDraft && publish) setDone(s.tid);
+      else toast(publish || s.published ? 'Alterações salvas' : 'Rascunho salvo');
+      return;
+    }
+    let id = '';
+    update((r) => {
+      id = S.addTournament(r, clean, publish);
+    });
+    if (publish) sessionStorage.setItem(JUST_PUBLISHED, id);
+    else toast('Rascunho salvo');
+    navigate(P.org(id) + 'torneio');
   };
+  // modal "Torneio publicado!" logo após criar (a tela é remontada na rota do novo torneio)
+  useEffect(() => {
+    if (existing && sessionStorage.getItem(JUST_PUBLISHED) === s.tid) {
+      sessionStorage.removeItem(JUST_PUBLISHED);
+      setDone(s.tid);
+    }
+  }, [s.tid]); // eslint-disable-line react-hooks/exhaustive-deps
+  const link = publicUrl(P.pub(s.tid));
 
   const scoring = (label: string, f: SetFormat, onChange: (f: SetFormat) => void) => (
     <div className="field">
@@ -56,21 +112,40 @@ export function D1Criar({ s }: { s: AppState }) {
           ]}
           onChange={(v) => onChange({ sets: v, points: v === 1 ? [f.points[0]] : [f.points[0], f.points[0], 15] })}
         />
-        <Seg
-          value={f.points[0]}
-          disabled={locked}
-          options={[12, 15, 18, 21].map((p) => ({ v: p, l: `${p} pts` }))}
-          onChange={(v) => onChange({ ...f, points: f.sets === 1 ? [v] : [v, v, f.points[2] ?? 15] })}
-        />
-        {f.sets === 3 && (
+        <div className="combo">
+          <Seg
+            value={f.points[0]}
+            disabled={locked}
+            options={POINT_PRESETS.map((p) => ({ v: p, l: `${p} pts` }))}
+            onChange={(v) => onChange({ ...f, points: f.sets === 1 ? [v] : [v, v, f.points[2] ?? 15] })}
+          />
           <label className="row small">
-            3º set até
-            <select className="input" style={{ width: 80, minHeight: 34, padding: '4px 8px' }} disabled={locked} value={f.points[2] ?? 15} onChange={(e) => onChange({ ...f, points: [f.points[0], f.points[1], +e.target.value] })}>
-              {[11, 15, 21].map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
+            ou
+            <NumInput
+              label={`${label}: pontos por set`}
+              value={f.points[0]}
+              disabled={locked}
+              onChange={(v) => onChange({ ...f, points: f.sets === 1 ? [v] : [v, v, f.points[2] ?? 15] })}
+            />
+            pts
           </label>
+        </div>
+        {f.sets === 3 && (
+          <div className="combo small">
+            <span>3º set até</span>
+            {THIRD_PRESETS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                className={`btn btn-xs ${f.points[2] === p ? 'btn-dark' : ''}`}
+                disabled={locked}
+                onClick={() => onChange({ ...f, points: [f.points[0], f.points[1], p] })}
+              >
+                {p}
+              </button>
+            ))}
+            <NumInput label={`${label}: pontos do 3º set`} value={f.points[2] ?? 15} disabled={locked} onChange={(v) => onChange({ ...f, points: [f.points[0], f.points[1], v] })} />
+          </div>
         )}
       </div>
       <span className="hint">{formatLabel(f)} · vence com 2 pontos de vantagem</span>
@@ -82,19 +157,27 @@ export function D1Criar({ s }: { s: AppState }) {
       <div className="page-head">
         <div>
           <div className="crumb">Organizador › D1</div>
-          <h1>{existing ? 'Configurações do torneio' : 'Criar torneio'}</h1>
-          <div className="small muted">Preset de vôlei de praia (duplas) já preenchido — ajuste e publique.</div>
+          <h1>{existing ? 'Configurações do torneio' : 'Criar novo torneio'}</h1>
+          <div className="small muted">
+            {existing ? t.name : 'Preset de vôlei de praia (duplas) já preenchido — ajuste e publique (ou salve como rascunho).'}
+          </div>
         </div>
-        {existing && (
+        {existing && s.published && (
           <div className="linkbox" style={{ maxWidth: 420 }}>
-            <code>{publicUrl('/t')}</code>
-            <button className="btn btn-sm" onClick={() => copyText(publicUrl('/t'), 'Link copiado!')}>
+            <code>{link}</code>
+            <button className="btn btn-sm" onClick={() => copyText(link, 'Link copiado!')}>
               Copiar link
             </button>
           </div>
         )}
       </div>
-      {locked && <div className="banner warn" style={{ marginBottom: 16 }}>Chaves publicadas: formato, categorias e quadras ficam bloqueados.</div>}
+      {ro ? (
+        <div className="banner info" style={{ marginBottom: 16 }}>Torneio finalizado: configurações somente leitura.</div>
+      ) : (
+        locked && <div className="banner warn" style={{ marginBottom: 16 }}>Chaves publicadas: formato, categorias e quadras ficam bloqueados.</div>
+      )}
+      {existing && !s.published && <div className="banner info" style={{ marginBottom: 16 }}>Rascunho: a página pública e as inscrições só abrem depois de publicar.</div>}
+      <fieldset disabled={ro} className="plain-fieldset">
 
       <div className="form-layout">
         <div className="stack-lg">
@@ -171,11 +254,15 @@ export function D1Criar({ s }: { s: AppState }) {
                         </option>
                       ))}
                     </select>
-                    <select className="input" value={c.level} disabled={locked} aria-label="Nível" onChange={(e) => setCat(i, { level: e.target.value, name: catName(c.gender, e.target.value) })}>
-                      {LEVELS.map((l) => (
-                        <option key={l}>{l}</option>
-                      ))}
-                    </select>
+                    <input
+                      className="input"
+                      list="levels-list"
+                      value={c.level}
+                      disabled={locked}
+                      aria-label="Nível"
+                      placeholder="Ex.: B, Iniciante, Sub-18…"
+                      onChange={(e) => setCat(i, { level: e.target.value, name: catName(c.gender, e.target.value.trim()) })}
+                    />
                   </div>
                 </div>
                 <div className="field">
@@ -193,7 +280,12 @@ export function D1Criar({ s }: { s: AppState }) {
                 </button>
               </div>
             ))}
-            <span className="hint">Misto é opcional: no exemplo, um atleta joga Masculino B e Misto (mostra o caso de duas categorias).</span>
+            <datalist id="levels-list">
+              {LEVELS.map((l) => (
+                <option key={l} value={l} />
+              ))}
+            </datalist>
+            <span className="hint">Nível: escolha uma sugestão ou digite qualquer texto (ex.: "Amador 30+"). Misto é opcional: no exemplo, um atleta joga Masculino B e Misto (mostra o caso de duas categorias).</span>
           </section>
 
           <section className="card stack">
@@ -287,29 +379,42 @@ export function D1Criar({ s }: { s: AppState }) {
           </div>
         </aside>
       </div>
+      </fieldset>
 
-      <div className="sticky-foot">
-        {err && <span className="errmsg">{err}</span>}
-        {existing && (
-          <button className="btn" onClick={() => navigate('/org/inscricoes')}>
-            Ir para inscrições
+      {!ro && (
+        <div className="sticky-foot">
+          {err && <span className="errmsg">{err}</span>}
+          {!existing && (
+            <button className="btn" onClick={() => navigate('/org')}>
+              Cancelar
+            </button>
+          )}
+          {existing && s.published && (
+            <button className="btn" onClick={() => navigate(P.org(s.tid) + 'inscricoes')}>
+              Ir para inscrições
+            </button>
+          )}
+          {(!existing || !s.published) && (
+            <button className="btn" onClick={() => submit(false)}>
+              Salvar rascunho
+            </button>
+          )}
+          <button className="btn btn-primary btn-lg" onClick={() => submit(true)}>
+            {existing && s.published ? 'Salvar alterações' : 'Publicar torneio'}
           </button>
-        )}
-        <button className="btn btn-primary btn-lg" onClick={submit}>
-          {existing ? 'Salvar alterações' : 'Publicar torneio'}
-        </button>
-      </div>
+        </div>
+      )}
 
       {done && (
         <Modal
           title="Torneio publicado! 🎉"
-          onClose={() => setDone(false)}
+          onClose={() => setDone(null)}
           actions={
             <>
-              <button className="btn" onClick={() => navigate('/t')}>
+              <button className="btn" onClick={() => navigate(P.pub(s.tid))}>
                 Ver página pública
               </button>
-              <button className="btn btn-primary" onClick={() => navigate('/org/inscricoes')}>
+              <button className="btn btn-primary" onClick={() => navigate(P.org(s.tid) + 'inscricoes')}>
                 Ir para inscrições
               </button>
             </>
@@ -317,13 +422,13 @@ export function D1Criar({ s }: { s: AppState }) {
         >
           <p className="small">A página pública com as inscrições já está no ar. Compartilhe o link com os atletas:</p>
           <div className="linkbox">
-            <code>{publicUrl('/t')}</code>
-            <button className="btn btn-sm btn-primary" onClick={() => copyText(publicUrl('/t'), 'Link copiado!')}>
+            <code>{link}</code>
+            <button className="btn btn-sm btn-primary" onClick={() => copyText(link, 'Link copiado!')}>
               Copiar link
             </button>
           </div>
           <p className="tiny muted" style={{ marginTop: 10 }}>
-            Dica do demo: abra o link numa segunda aba (perfil Atleta) e use ⚙ Demo → "Preencher inscrições" para carregar as 15 duplas de exemplo.
+            Dica do demo: abra o link numa segunda aba (perfil Atleta) e use ⚙ Demo → "Preencher inscrições" para carregar as duplas de exemplo.
           </p>
         </Modal>
       )}

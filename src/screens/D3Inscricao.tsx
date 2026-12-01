@@ -5,8 +5,8 @@ import { SAMPLE_REGISTRATION } from '../logic/seed';
 import * as S from '../logic/state';
 import { fmtMoney } from '../logic/time';
 import type { AppState } from '../logic/types';
-import { navigate } from '../router';
-import { update } from '../store';
+import { navigate, P } from '../router';
+import { updateT } from '../store';
 
 interface Form {
   name: string;
@@ -47,7 +47,7 @@ export function D3Inscricao({ s, catId }: { s: AppState; catId: string }) {
     return (
       <div className="m-page empty">
         Categoria não encontrada.{' '}
-        <button className="btn btn-sm" onClick={() => navigate('/t')}>
+        <button className="btn btn-sm" onClick={() => navigate(P.pub(s.tid))}>
           Voltar
         </button>
       </div>
@@ -81,7 +81,7 @@ export function D3Inscricao({ s, catId }: { s: AppState; catId: string }) {
     setTried(true);
     if (!ok || regState !== 'aberta') return;
     let id = '';
-    update((d) => {
+    updateT(s.tid, (d) => {
       const p = S.registerPair(
         d,
         cat.id,
@@ -95,12 +95,12 @@ export function D3Inscricao({ s, catId }: { s: AppState; catId: string }) {
       );
       id = p.id;
     });
-    navigate('/t/pagamento/' + id);
+    navigate(P.pub(s.tid) + '/pagamento/' + id);
   };
 
   return (
     <div className="m-page stack">
-      <button className="btn btn-sm btn-ghost" onClick={() => navigate('/t')} style={{ paddingLeft: 0 }}>
+      <button className="btn btn-sm btn-ghost" onClick={() => navigate(P.pub(s.tid))} style={{ paddingLeft: 0 }}>
         ← {t.name}
       </button>
       <div>

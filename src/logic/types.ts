@@ -124,7 +124,38 @@ export interface Clock {
   runningSince: number | null; // epoch ms real quando foi iniciado
 }
 
+/** Dados de um torneio (um por evento criado pelo organizador). */
+export interface TournamentRec {
+  id: string;
+  createdAt: number; // epoch ms simulado
+  tournament: Tournament;
+  published: boolean; // false = rascunho
+  pairs: Pair[];
+  draft: Draft | null;
+  bracketsPublished: boolean;
+  matches: Match[];
+  courtDelay: Record<number, number>;
+  lastChange: number; // epoch ms simulado
+  seeded: boolean;
+  archived?: boolean; // torneio passado de exemplo (somente leitura)
+}
+
+/** Estado raiz persistido: vários torneios + relógio simulado global. */
+export interface RootState {
+  version: number;
+  rev: number;
+  tournaments: TournamentRec[];
+  activeId: string | null; // torneio selecionado pelo organizador (Atleta/TV seguem)
+  clock: Clock;
+  tvRotationSec: number;
+}
+
+/**
+ * Visão de UM torneio (o que as telas e a lógica usam). Montada a partir do
+ * RootState por `viewOf` e gravada de volta por `writeBack`.
+ */
 export interface AppState {
+  tid: string;
   version: number;
   rev: number;
   tournament: Tournament | null;
@@ -138,4 +169,7 @@ export interface AppState {
   tvRotationSec: number;
   lastChange: number; // epoch ms simulado
   seeded: boolean;
+  archived?: boolean;
 }
+
+export type TournamentStatus = 'rascunho' | 'inscricoes' | 'chaves' | 'andamento' | 'finalizado';
