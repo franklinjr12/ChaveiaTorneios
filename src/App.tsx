@@ -15,6 +15,7 @@ import { D8MeusJogos } from './screens/D8MeusJogos';
 import { D9Dia } from './screens/D9Dia';
 import { D10Partida } from './screens/D10Partida';
 import { D11TV } from './screens/D11TV';
+import { Home } from './screens/Home';
 import { Resultados } from './screens/Resultados';
 import type { AppState, RootState } from './logic/types';
 
@@ -138,6 +139,14 @@ export default function App() {
       <PhoneFrame>
         <D2D7Publica s={v} tab={c} />
       </PhoneFrame>
+    );
+
+  if (a === 'home')
+    return (
+      <>
+        <Home />
+        <Toasts />
+      </>
     );
 
   return (
