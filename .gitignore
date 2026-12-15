@@ -3,3 +3,4 @@ node_modules/
 *.log
 .vite/
 screenshots/
+database/data
